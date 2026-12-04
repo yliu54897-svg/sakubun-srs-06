@@ -1,0 +1,6 @@
+{
+  "name": "作文知識 SRS-7",
+  "description": "最小化的 Kotlin + Jetpack Compose Material 3 空白 Android 应用",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
