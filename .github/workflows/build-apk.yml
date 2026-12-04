@@ -36,33 +36,50 @@ jobs:
           STORE_PASS='android'
           KEY_ALIAS='androiddebugkey'
           KEY_PASS='android'
+          DBG_BLK=''
           if [ -f app/build.gradle.kts ]; then
-            SP=$(grep -oP 'storePassword\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1 || true)
-            KA=$(grep -oP 'keyAlias\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1 || true)
-            KP=$(grep -oP 'keyPassword\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1 || true)
-            [ -n "$SP" ] && STORE_PASS="$SP"
-            [ -n "$KA" ] && KEY_ALIAS="$KA"
-            [ -n "$KP" ] && KEY_PASS="$KP"
+            DBG_BLK=$(awk '/debugConfig/{f=1} f{print; n1=gsub(/\{/,"{"); n2=gsub(/\}/,"}"); d+=n1-n2; if(s && d<=0) exit; if(n1>0) s=1}' app/build.gradle.kts || true)
+            if [ -n "$DBG_BLK" ]; then
+              SP=$(echo "$DBG_BLK" | grep -oP 'storePassword\s*=\s*"\K[^"]+' | head -n 1 || true)
+              KA=$(echo "$DBG_BLK" | grep -oP 'keyAlias\s*=\s*"\K[^"]+' | head -n 1 || true)
+              KP=$(echo "$DBG_BLK" | grep -oP 'keyPassword\s*=\s*"\K[^"]+' | head -n 1 || true)
+              [ -n "$SP" ] && STORE_PASS="$SP"
+              [ -n "$KA" ] && KEY_ALIAS="$KA"
+              [ -n "$KP" ] && KEY_PASS="$KP"
+            fi
           fi
           mkdir -p "$HOME/.android" app
           for TARGET in "$HOME/.android/debug.keystore" "debug.keystore" "app/debug.keystore"; do
+            if [ -f "$TARGET" ]; then
+              if ! keytool -list -keystore "$TARGET" -storepass "$STORE_PASS" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+                rm -f "$TARGET"
+              fi
+            fi
             if [ ! -f "$TARGET" ]; then
               keytool -genkeypair -v -keystore "$TARGET" \
                 -storepass "$STORE_PASS" -alias "$KEY_ALIAS" -keypass "$KEY_PASS" \
                 -keyalg RSA -keysize 2048 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
+            if [ "$KEY_ALIAS" != "androiddebugkey" ]; then
+              if ! keytool -list -keystore "$TARGET" -storepass "$STORE_PASS" -alias androiddebugkey >/dev/null 2>&1; then
+                keytool -genkeypair -v -keystore "$TARGET" \
+                  -storepass "$STORE_PASS" -alias androiddebugkey -keypass "$KEY_PASS" \
+                  -keyalg RSA -keysize 2048 -validity 10000 \
+                  -dname "CN=Android Debug,O=Android,C=US"
+              fi
+            fi
           done
-          if [ -f app/build.gradle.kts ]; then
-            SF=$(grep -oP 'storeFile\s*=\s*file\("\K[^"]+' app/build.gradle.kts | head -n 1 || true)
+          if [ -n "$DBG_BLK" ]; then
+            SF=$(echo "$DBG_BLK" | grep -oP 'storeFile\s*=\s*file\("\K[^"]+' | head -n 1 || true)
             if [ -n "$SF" ]; then
               DEST="app/$SF"
               case "$SF" in
                 /*) DEST="$SF" ;;
               esac
-              if [ ! -f "$DEST" ]; then
+              if [ "$(realpath -m "$DEST")" != "$(realpath -m app/debug.keystore)" ]; then
                 mkdir -p "$(dirname "$DEST")"
-                cp app/debug.keystore "$DEST"
+                cp -f app/debug.keystore "$DEST"
               fi
             fi
           fi
